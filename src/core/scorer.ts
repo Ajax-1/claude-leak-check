@@ -1,4 +1,5 @@
 import { RESTRICTED_REGIONS } from "./domains.js";
+import { isHostTunHijackingDefaultRoute } from "./engine.js";
 import type {
   BilingualText,
   BrowserRealtimeSync,
@@ -28,6 +29,7 @@ const DOMESTIC_PUBLIC_DNS_SET = new Set([
 ]);
 
 export interface ScoringInputs {
+  platform?: "darwin" | "win32" | "linux";
   resolvedTopology?: ResolvedProxyTopology;
   routerAutoDetected?: boolean;
   netSnap: NetworkStackSnapshot;
@@ -56,6 +58,7 @@ export interface ScoringOutput {
 }
 
 export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
+  const isWin = input.platform === "win32";
   const isRouterMode = input.resolvedTopology === "router-gateway";
   const redlineReasons: BilingualText[] = [];
   const addRedline = (reason: BilingualText): void => {
@@ -384,41 +387,40 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
           },
           remediation: {
             zh: "在旁路由 DHCP 或本机网络设置中，将「DNS 服务器」也同步改为旁路由的局域网 IP。",
-            en: "Set your DNS server IP to match your side-router gateway IP in DHCP or macOS Wi-Fi settings.",
+            en: isWin
+              ? "Set your DNS server IP to match your side-router gateway IP in DHCP or Windows Network Adapter IPv4 settings."
+              : "Set your DNS server IP to match your side-router gateway IP in DHCP or macOS Wi-Fi settings.",
           },
         });
       }
     }
-  } else if (
-    input.netSnap.activeUtunInterfaces.length === 0 ||
-    !input.netSnap.defaultRouteInterface.startsWith("utun")
-  ) {
-    if (input.netSnap.defaultRouteInterface !== "WinTUN" && !input.netSnap.activeUtunInterfaces.length) {
-      m2Deduct += 15;
-      addRedline({
-        zh: `未检测到接管默认路由的 TUN 虚拟网卡（当前默认接口：${input.netSnap.defaultRouteInterface || "物理网卡"}）`,
-        en: `No active TUN virtual interface hijacking default route (current: ${input.netSnap.defaultRouteInterface || "physical NIC"})`,
-      });
-      m2Findings.push({
-        id: "tun-disabled",
-        moduleId: "network_stack",
-        severity: "critical",
-        pointsDeducted: 15,
-        triggersRedline: true,
-        title: {
-          zh: "致命盲区：未开启 TUN 虚拟网卡全局路由接管",
-          en: "Fatal Blindspot: TUN virtual network interface is not active",
-        },
-        detail: {
-          zh: `当前系统默认路由走物理接口 ${input.netSnap.defaultRouteInterface || "en0"}。终端命令行工具（如 Claude Code）及后台辅助进程默认忽略系统 HTTP 代理，极易直接裸奔暴露宽带 IP。（注：若代理部署在软路由，请切换为软路由模式或加 --router 参数）`,
-          en: "Terminal tools like Claude Code and helper binaries ignore system HTTP proxies by default, leaking real ISP IP without TUN. (Use --router if your proxy runs on your LAN router.)",
-        },
-        remediation: {
-          zh: "在 Clash Verge / Mihomo / Surge / Sing-box 中开启服务模式与 TUN 严格路由；若使用透明软路由，请点击顶部「模式: 软路由网关」重评。",
-          en: "Enable Service Mode + TUN Mode + Strict Route in your proxy client, or switch to Router Gateway mode if using OpenWrt.",
-        },
-      });
-    }
+  } else if (!isHostTunHijackingDefaultRoute(input.netSnap)) {
+    m2Deduct += 15;
+    addRedline({
+      zh: `未检测到接管默认路由的 TUN 虚拟网卡（当前默认接口：${input.netSnap.defaultRouteInterface || "物理网卡"}）`,
+      en: `No active TUN virtual interface hijacking default route (current: ${input.netSnap.defaultRouteInterface || "physical NIC"})`,
+    });
+    m2Findings.push({
+      id: "tun-disabled",
+      moduleId: "network_stack",
+      severity: "critical",
+      pointsDeducted: 15,
+      triggersRedline: true,
+      title: {
+        zh: "致命盲区：未开启 TUN 虚拟网卡全局路由接管",
+        en: "Fatal Blindspot: TUN virtual network interface is not active",
+      },
+      detail: {
+        zh: `当前系统默认路由走物理接口 ${input.netSnap.defaultRouteInterface || (isWin ? "Ethernet/WLAN" : "en0")}。终端命令行工具（如 Claude Code）及后台辅助进程默认忽略系统 HTTP 代理，极易直接裸奔暴露宽带 IP。（注：若代理部署在软路由，请切换为软路由模式或加 --router 参数）`,
+        en: "Terminal tools like Claude Code and helper binaries ignore system HTTP proxies by default, leaking real ISP IP without TUN. (Use --router if your proxy runs on your LAN router.)",
+      },
+      remediation: {
+        zh: isWin
+          ? "在 Clash Verge Rev / FlClash / Mihomo Party / v2rayN 中开启「服务模式 (Service Mode)」与「TUN 模式 (虚拟网卡 + Strict Route)」；若使用透明软路由，请点击顶部「模式: 软路由网关」重评。"
+          : "在 Clash Verge / Mihomo / Surge / Sing-box 中开启服务模式与 TUN 严格路由；若使用透明软路由，请点击顶部「模式: 软路由网关」重评。",
+        en: "Enable Service Mode + TUN Mode + Strict Route in your proxy client, or switch to Router Gateway mode if using OpenWrt.",
+      },
+    });
   } else {
     m2Findings.push({
       id: "tun-active",
@@ -480,8 +482,12 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
         en: "Carrier global IPv6 on physical interface risks leaking during proxy reconnects or WebRTC probes.",
       },
       remediation: {
-        zh: "求稳建议在 macOS Wi-Fi 高级设置 -> TCP/IP 中将配置 IPv6 改为「仅本地链接」。",
-        en: "Set Configure IPv6 to 'Link-local only' in macOS Wi-Fi TCP/IP settings for maximum safety.",
+        zh: isWin
+          ? "求稳建议打开 Windows「网络连接 (ncpa.cpl)」-> 右键当前物理网卡属性 -> 取消勾选「Internet 协议版本 6 (TCP/IPv6)」，并在代理软件设置中关闭 IPv6。"
+          : "求稳建议在 macOS Wi-Fi 高级设置 -> TCP/IP 中将配置 IPv6 改为「仅本地链接」。",
+        en: isWin
+          ? "Uncheck 'Internet Protocol Version 6 (TCP/IPv6)' in Windows Network Adapter properties (`ncpa.cpl`) and disable IPv6 in Clash/Mihomo."
+          : "Set Configure IPv6 to 'Link-local only' in macOS Wi-Fi TCP/IP settings for maximum safety.",
       },
     });
   }
@@ -718,11 +724,15 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
         en: `Detected Node.js-interpreted global 'claude' script (${npmCli.displayPath})`,
       },
       detail: {
-        zh: "该入口实际驻留进程为 'node'（常见于旧版纯 JS 包或未完成原生二进制替换的 fallback 脚本），LuLu / Little Snitch 等防火墙无法通过 Anthropic 签名将其与普通前端 Node 进程区分开。",
+        zh: isWin
+          ? "该入口实际驻留进程为 'node.exe'（常见于旧版纯 JS 包或未完成原生二进制替换的 .cmd 包装脚本），Windows Defender 防火墙 / SimpleWall 无法按 Anthropic 独立进程或签名将其与普通前端 Node 进程区分开。"
+          : "该入口实际驻留进程为 'node'（常见于旧版纯 JS 包或未完成原生二进制替换的 fallback 脚本），LuLu / Little Snitch 等防火墙无法通过 Anthropic 签名将其与普通前端 Node 进程区分开。",
         en: "This entrypoint executes inside the generic 'node' runtime rather than Anthropic's signed native binary, preventing signature-based firewall isolation.",
       },
       remediation: {
-        zh: "建议升级至包含原生 Mach-O 二进制的新版 @anthropic-ai/claude-code（确保未开启 --ignore-scripts / --omit=optional），或改用官方独立安装器。",
+        zh: isWin
+          ? "建议升级至包含原生 PE (claude.exe) 二进制的新版 @anthropic-ai/claude-code（勿加 --ignore-scripts / --omit=optional），或改用官方 Windows 原生安装器 (`irm https://claude.ai/install.ps1 | iex`)。"
+          : "建议升级至包含原生 Mach-O 二进制的新版 @anthropic-ai/claude-code（确保未开启 --ignore-scripts / --omit=optional），或改用官方独立安装器。",
         en: "Upgrade to a modern native-binary release (without --ignore-scripts / --omit=optional) or use Anthropic's standalone installer.",
       },
     });
@@ -742,12 +752,18 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
         en: `Global 'claude' is a version-manager shim or non-Anthropic binary (${unverifiedShim.displayPath})`,
       },
       detail: {
-        zh: "该入口并非带 Anthropic 官方签名的原生 Mach-O（典型如 Volta shim、asdf 或 mise 动态垫片），纯静态检查无法确认其底层最终拉起的是官方签名二进制还是 Node 脚本。",
-        en: "This entrypoint is a dynamic shim (e.g. Volta / asdf / mise) or non-Anthropic binary, so static inspection cannot verify its underlying runtime signature.",
+        zh: isWin
+          ? "该入口并非带 Anthropic 官方 Authenticode 数字签名的原生 PE 程序（典型如 Volta shim、Scoop shim 或 fnm/nvm 动态垫片），纯静态检查无法确认其底层最终拉起的是官方签名 claude.exe 还是 node.exe。"
+          : "该入口并非带 Anthropic 官方签名的原生 Mach-O（典型如 Volta shim、asdf 或 mise 动态垫片），纯静态检查无法确认其底层最终拉起的是官方签名二进制还是 Node 脚本。",
+        en: "This entrypoint is a dynamic shim (e.g. Volta / Scoop / asdf / mise) or non-Anthropic binary, so static inspection cannot verify its underlying runtime signature.",
       },
       remediation: {
-        zh: "建议核实垫片实际转发的底层二进制是否带有 com.anthropic.claude-code (Q6L2SF6YDW) 签名，并在防火墙中按签名或实际落地路径锁定。",
-        en: "Verify that the underlying binary invoked by your version manager is signed with com.anthropic.claude-code (Q6L2SF6YDW) and locked in your firewall.",
+        zh: isWin
+          ? "建议核实垫片实际转发的底层 claude.exe 是否带有 Anthropic, PBC 官方数字签名，并在 Windows 防火墙 / SimpleWall 中锁定其真实落地路径。"
+          : "建议核实垫片实际转发的底层二进制是否带有 com.anthropic.claude-code (Q6L2SF6YDW) 签名，并在防火墙中按签名或实际落地路径锁定。",
+        en: isWin
+          ? "Verify that the underlying claude.exe invoked by your shim carries a valid Anthropic Authenticode signature and lock its real path in your firewall."
+          : "Verify that the underlying binary invoked by your version manager is signed with com.anthropic.claude-code (Q6L2SF6YDW) and locked in your firewall.",
       },
     });
   }
@@ -800,7 +816,75 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
     });
   }
 
-  // 4.3 macOS PF `user != root` 内核死锁排雷（区分当前活跃 vs 已停用仅残留文件）
+  // 4.2b Windows 防火墙总开关停用 / 仅锁 Squirrel 启动壳而漏锁 app-* 真身 / WSL2 NAT 盲区排雷
+  if (isWin && input.firewallAudit.windowsFirewallEnabled === false && !input.firewallAudit.littleSnitchDetected) {
+    m4Deduct += 6;
+    m4Findings.push({
+      id: "win-defender-firewall-disabled",
+      moduleId: "app_footprint",
+      severity: "warn",
+      pointsDeducted: 6,
+      triggersRedline: false,
+      title: {
+        zh: "检测到 Windows Defender 系统防火墙处于关闭状态（任何出站阻断规则均不生效）",
+        en: "Windows Defender Firewall is disabled across active profiles (Outbound block rules inactive)",
+      },
+      detail: {
+        zh: "当前系统的域/专用/公用网络防火墙配置已被关闭，即使添加了针对 claude.exe 的出站阻止规则也不会在内核 WFP 层生效，断梯瞬间毫无系统级兜底。",
+        en: "Because Windows Defender Firewall profiles are turned off, outbound program block rules for claude.exe will not be enforced if your proxy crashes.",
+      },
+      remediation: {
+        zh: "建议在「Windows 安全中心 -> 防火墙和网络保护」重新启用防火墙（或部署开源 WFP 防火墙 SimpleWall / Portmaster 接管出站控制）。",
+        en: "Re-enable Windows Defender Firewall in Windows Security, or use a dedicated WFP firewall like SimpleWall / Portmaster.",
+      },
+    });
+  }
+
+  if (isWin && (input.firewallAudit.windowsLauncherStubOnlyRules?.length ?? 0) > 0) {
+    m4Deduct += 6;
+    const sampleStubRule = input.firewallAudit.windowsLauncherStubOnlyRules!.join(", ");
+    m4Findings.push({
+      id: "win-firewall-stub-only",
+      moduleId: "app_footprint",
+      severity: "warn",
+      pointsDeducted: 6,
+      triggersRedline: false,
+      title: {
+        zh: "发现 Windows 防火墙规则仅锁定了外层启动器壳，漏锁了 `app-<版本>\\claude.exe` 实际发包进程",
+        en: "Windows Firewall rule locks only Squirrel launcher stub, missing versioned `app-*\\claude.exe`",
+      },
+      detail: {
+        zh: `命中规则：${sampleStubRule}。Windows 版 Claude Desktop 采用 Squirrel 分发，外层 AnthropicClaude\\claude.exe 只是拉起器，真正发起网络请求的是内部 app-x.y.z\\claude.exe 及 Update.exe（或规则中含有未展开的 %LOCALAPPDATA% 环境变量字符串导致 WFP 匹配失效）！`,
+        en: `Rule(s): ${sampleStubRule}. Squirrel's root claude.exe is just a launcher; real network sockets come from app-x.y.z\\claude.exe and Update.exe (and unexpanded %LOCALAPPDATA% strings fail in WFP).`,
+      },
+      remediation: {
+        zh: "使用完整绝对路径（勿用 %LOCALAPPDATA% 宏）同时为 `app-<当前版本>\\claude.exe`、`Update.exe` 与 CLI 二进制建立出站阻止规则，或使用 SimpleWall 按进程树拦截。",
+        en: "Use resolved absolute paths covering `app-<version>\\claude.exe`, `Update.exe`, and CLI binaries, or use SimpleWall.",
+      },
+    });
+  }
+
+  if (isWin && input.firewallAudit.wslDetected && input.firewallAudit.wslNetworkingMode === "nat") {
+    m4Findings.push({
+      id: "wsl-nat-split-note",
+      moduleId: "app_footprint",
+      severity: "info",
+      pointsDeducted: 0,
+      triggersRedline: false,
+      title: {
+        zh: "检测到本机启用了 WSL2（默认 NAT 虚拟网桥模式）",
+        en: "WSL2 detected in default NAT virtual-switch mode",
+      },
+      detail: {
+        zh: "若你在 WSL2 Linux 子系统内运行 Claude Code，默认 NAT 模式下子系统不自动继承宿主机 127.0.0.1 系统代理，若宿主机未开启 TUN 严格接管 vEthernet (WSL)，子系统流量可能直接走物理网卡出网。",
+        en: "In WSL2 NAT mode, Linux processes inside WSL do not automatically inherit host 127.0.0.1 proxies and can bypass proxy if TUN doesn't capture vEthernet (WSL).",
+      },
+      remediation: {
+        zh: "若在 WSL2 内使用 Claude，建议在 `%USERPROFILE%\\.wslconfig` 中配置 `networkingMode=mirrored` 并保持宿主机 TUN 开启。",
+        en: "Set `networkingMode=mirrored` in `%USERPROFILE%\\.wslconfig` and keep host TUN active if running Claude inside WSL2.",
+      },
+    });
+  }
   if (input.firewallAudit.pfDeadlockRiskDetected) {
     m4Deduct += 8;
     m4Findings.push({
@@ -933,12 +1017,18 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
         en: "Router proxy crash fallback (Kill-Switch) is not yet verified",
       },
       detail: {
-        zh: "软路由 OpenClash / PassWall 更新重启或核心崩溃期间，默认网关往往会自动回退到主路由宽带直连。本机当前未开启 LuLu 锁定，需确认路由器侧已配置断代理禁连 WAN 规则。",
-        en: "When OpenClash/PassWall restarts or crashes on a router, LAN traffic often falls back directly to WAN ISP unless blocked by router firewall or host LuLu.",
+        zh: isWin
+          ? "软路由 OpenClash / PassWall 更新重启或核心崩溃期间，默认网关往往会自动回退到主路由宽带直连。本机当前未配置 Windows 出站防火墙 / SimpleWall 锁定，需确认路由器侧已配置断代理禁连 WAN 规则。"
+          : "软路由 OpenClash / PassWall 更新重启或核心崩溃期间，默认网关往往会自动回退到主路由宽带直连。本机当前未开启 LuLu 锁定，需确认路由器侧已配置断代理禁连 WAN 规则。",
+        en: "When OpenClash/PassWall restarts or crashes on a router, LAN traffic often falls back directly to WAN ISP unless blocked by router firewall or host firewall.",
       },
       remediation: {
-        zh: "建议在 OpenWrt 防火墙配置禁止绕过透明代理直连 WAN（并在上方演练舱暂停插件实测解锁 S+），或在本机用 LuLu 仅放行软路由 Fake-IP 网段。",
-        en: "Configure OpenWrt nftables/iptables to block direct LAN->WAN fallback (and verify via the Drill above for S+), or lock Fake-IP CIDR in LuLu.",
+        zh: isWin
+          ? "建议在 OpenWrt 防火墙配置禁止绕过透明代理直连 WAN（并在上方演练舱暂停插件实测解锁 S+），或在本机用 SimpleWall / Windows 防火墙仅放行软路由 Fake-IP 网段。"
+          : "建议在 OpenWrt 防火墙配置禁止绕过透明代理直连 WAN（并在上方演练舱暂停插件实测解锁 S+），或在本机用 LuLu 仅放行软路由 Fake-IP 网段。",
+        en: isWin
+          ? "Configure OpenWrt nftables/iptables to block direct LAN->WAN fallback (and verify via the Drill above for S+), or lock Fake-IP CIDR in SimpleWall / Windows Firewall."
+          : "Configure OpenWrt nftables/iptables to block direct LAN->WAN fallback (and verify via the Drill above for S+), or lock Fake-IP CIDR in LuLu.",
       },
     });
   } else if (installedCount > 0 && unprotectedBins.length > 0 && !input.firewallAudit.littleSnitchDetected) {
@@ -955,15 +1045,25 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
         en: `${unprotectedBins.length}/${installedCount} local Claude binaries lack system-level firewall kill-switch protection`,
       },
       detail: {
-        zh: `只靠代理软件自身分流存在致命空窗期：一旦代理崩溃闪退、休眠唤醒慢了 2 秒${input.firewallAudit.bootRaceRisk ? "（且检测到 Claude 自启抢跑风险！）" : ""}，客户端重连会直接走物理宽带把真实 IP 上报给 Sentry/Datadog。`,
+        zh: `只靠代理软件自身分流存在致命空窗期：一旦代理崩溃闪退、休眠唤醒慢了 2 秒${input.firewallAudit.bootRaceRisk ? "（且检测到 Claude 开机自启抢跑风险！）" : ""}，客户端重连会直接走物理宽带把真实 IP 上报给 Sentry/Datadog。`,
         en: "Relying solely on Clash rules leaves a gap if Clash crashes, updates, or starts slower than Claude on boot/wake.",
       },
       remediation: {
-        zh: "建议配合 LuLu 防火墙，将 `/Applications/Claude.app/*`、`~/Library/Application Support/Claude/*` 及 `com.anthropic.*` 签名限制为仅允许 Fake-IP (198.18.0.0/15, CIDR 模式 2) 与回环通信，阻断一切直连外网。",
-        en: "Use LuLu firewall rules to restrict `/Applications/Claude.app/*`, `~/Library/Application Support/Claude/*`, and `com.anthropic.*` signatures strictly to Fake-IP/TUN ranges.",
+        zh: isWin
+          ? "建议启用 Windows Defender 高级安全防火墙出站阻止规则或开源 WFP 防火墙 SimpleWall，将 `%LOCALAPPDATA%\\AnthropicClaude\\app-*\\claude.exe`、`Update.exe` 与原生 `claude.exe` 限制为仅允许 Fake-IP (198.18.0.0/15) 与回环通信，阻断直连公网 IP 段。"
+          : "建议配合 LuLu 防火墙，将 `/Applications/Claude.app/*`、`~/Library/Application Support/Claude/*` 及 `com.anthropic.*` 签名限制为仅允许 Fake-IP (198.18.0.0/15, CIDR 模式 2) 与回环通信，阻断一切直连外网。",
+        en: isWin
+          ? "Use Windows Defender Firewall outbound block rules or SimpleWall to restrict `AnthropicClaude\\app-*\\claude.exe`, `Update.exe`, and `claude.exe` strictly to Fake-IP (198.18.0.0/15) and loopback."
+          : "Use LuLu firewall rules to restrict `/Applications/Claude.app/*`, `~/Library/Application Support/Claude/*`, and `com.anthropic.*` signatures strictly to Fake-IP/TUN ranges.",
       },
     });
   } else if (installedCount > 0 && unprotectedBins.length === 0) {
+    const fwLabelZh = isWin
+      ? input.firewallAudit.firewallBackend || "Windows 出站防火墙 / SimpleWall"
+      : "LuLu 防火墙";
+    const fwLabelEn = isWin
+      ? input.firewallAudit.firewallBackend || "Windows Firewall / SimpleWall"
+      : "LuLu rules";
     m4Findings.push({
       id: "firewall-all-locked",
       moduleId: "app_footprint",
@@ -971,12 +1071,12 @@ export function evaluateAuditScores(input: ScoringInputs): ScoringOutput {
       pointsDeducted: 0,
       triggersRedline: false,
       title: {
-        zh: `完美焊死：本机全部 ${installedCount} 个 Claude 入口及子进程均已受 LuLu 防火墙锁定`,
-        en: `Locked Down: All ${installedCount} local Claude binaries & helpers are protected by LuLu rules`,
+        zh: `完美焊死：本机全部 ${installedCount} 个 Claude 入口及子进程均已受 ${fwLabelZh} 锁定`,
+        en: `Locked Down: All ${installedCount} local Claude binaries & helpers are protected by ${fwLabelEn}`,
       },
       detail: {
-        zh: `已精确核实 ${input.firewallAudit.luluCoveredRuleCount} 条生效的 Claude 防火墙规则（默认阻断 *:* 已就位，无全局放行后门）。`,
-        en: `Verified across ${input.firewallAudit.luluCoveredRuleCount} active Claude-targeted LuLu rules with default-block enforced.`,
+        zh: `已精确核实 ${input.firewallAudit.luluCoveredRuleCount} 条生效的 Claude 出站阻断保护规则（非 Fake-IP 公网直连已封锁，无全局放行后门）。`,
+        en: `Verified across ${input.firewallAudit.luluCoveredRuleCount} active Claude-targeted outbound firewall rules with direct WAN blocked.`,
       },
       remediation: {
         zh: "可在上方「断网防漏演练舱」进一步实测验证解锁 S+ 金盾勋章。",

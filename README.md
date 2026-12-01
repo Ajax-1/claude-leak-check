@@ -1,8 +1,8 @@
 # claude-leak-check
 
-本地只读的 Claude Desktop / Claude Code 网络分流与防泄漏体检工具（目前完整支持 macOS，Windows 提供基础网络与环境检查）。
+本地只读的 Claude Desktop / Claude Code 网络分流与防泄漏体检工具（完整支持 **macOS** 与 **Windows 10 / 11** 双平台深度审计）。
 
-全程**纯只读、不需要 `sudo` 权限、零第三方运行时依赖、不读取任何账号凭证或代理节点密码**，跑完自动在浏览器打开本地离线报告页，真实 IP 默认打码，方便留存或发图交流。
+全程**纯只读、不需要 `sudo` / 管理员提权、零第三方运行时依赖、不读取任何账号凭证或代理节点密码**，跑完自动在浏览器打开本地离线报告页，真实 IP 默认打码，方便留存或发图交流。
 
 ![报告页预览](./docs/dashboard.png)
 
@@ -22,8 +22,10 @@
 
 - **27 项关联域名与纯 IP 路由核验（兼容本机 TUN 与软路由透明网关）**：检查主站、资源桥接域（`assets-proxy` / `bridge`）、Statsig 灰度开关、Sentry / Datadog 遥测、Sift / Stripe / Intercom 以及无域名纯 IP（`1.1.1.1`）是否全部同源接管；自动识别 OpenWrt（OpenClash / PassWall / Nikki）、Surge Mac Gateway 等局域网软路由/旁路由拓扑（也可通过 `--router` 或报告页顶部按钮一键切换），并通过对比被墙源与非 GFW 国际源（AWS）真实出口精准排查「软路由 GFWList 漏分流」与「旁路由网关/DNS/IPv6 错位」。
 - **默认浏览器 vs 终端出口实时比对 + WebRTC 自检**：本地报告页打开时，自动比对当前浏览器出口与终端底层出口是否同源，并在本地检测 WebRTC STUN 是否穿透暴露真实公网 IP。
-- **本机安装入口与防火墙覆盖度审计**：盘点 `Claude.app`（含 4 个 Chromium Helper、`ShipIt` 更新器、`coworkd`）、后台 `claude-code`、IDE 插件二进制及全局 `claude` 来源；无 `sudo` 解析 Objective-See LuLu（含 v4.x `NSKeyedArchiver` 格式）的生效阻断规则与 Fake-IP CIDR 模式配置，并排查 macOS 上容易引发内核死锁卡死 Wi-Fi 的旧版 `user != root` PF 脚本。
-- **网络栈与主机环境检查**：排查国内运营商公网 IPv6 双栈抢跑、Tailscale MagicDNS (`100.100.100.100`) / iCloud 专用代理抢 DNS、Clash 策略组自动回落隐患、系统时区（`Asia/Shanghai`）、`~/.claude/settings.json` 中的代理/第三方中转配置以及本地反代进程。
+- **本机安装入口与防火墙覆盖度审计（macOS & Windows 双端对齐）**：
+  - **macOS**：盘点 `Claude.app`（含 4 个 Chromium Helper、`ShipIt` 更新器、`coworkd`）、后台 `claude-code`、IDE 插件二进制及全局 `claude` 来源；无 `sudo` 解析 Objective-See LuLu（含 v4.x `NSKeyedArchiver` 格式）的生效阻断规则与 Fake-IP CIDR 模式配置，并排查 macOS 上容易引发内核死锁卡死 Wi-Fi 的旧版 `user != root` PF 脚本。
+  - **Windows**：盘点 Claude Desktop Squirrel 实际联网进程（`app-<version>\claude.exe` 与 `Update.exe`）及 MSIX 版、内置 `claude-code`、`.cmd/.ps1/PE` 全局入口（调用 `Get-AuthenticodeSignature` 核验 `Anthropic, PBC` 官方数字签名，区分 `node.exe` 脚本、未完成 `postinstall` 桩文件与 Volta/Scoop 垫片）、VS Code / Cursor / Windsurf / Trae 扩展与 WSL2 NAT 盲区；免提权读取 Windows Defender 高级安全防火墙三档状态与出站阻止规则、SimpleWall (`profile.xml`) 与 Portmaster / GlassWire / TinyWall 覆盖度，精准排雷「仅锁外层启动壳漏锁 `app-*`」与「路径含未展开 `%LOCALAPPDATA%` 宏失效」陷阱。
+- **网络栈与主机环境检查**：完整解析 macOS (`route -n get` / `scutil`) 与 Windows 内核 IPv4 最长前缀匹配路由表（完美识别 WinTUN `/1`、`/2` 拆分路由与多默认路由跃点数裁决）、WinINET 注册表与 WinHTTP 系统代理双出口分裂比对、10 类主流代理客户端（Clash Verge Rev / FlClash / Mihomo Party / Nyanpasu / v2rayN / Sing-box / Surge 等）零密钥静态分流审计、国内运营商公网 IPv6 双栈抢跑、Tailscale MagicDNS (`100.100.100.100`)、系统时区（含 `China Standard Time` / `Asia/Shanghai`）、注册表与 `~/.claude/settings.json` 中的第三方中转配置、MCP 子进程与本地反代进程。
 - **交互式断网防漏演练**：在本地页面引导你手动关闭 TUN 或退出代理软件 3 秒，点击按钮向公共回显接口（`1.1.1.1`，不访问 Anthropic）发探针，实测断代理后是否会被防火墙拦截，并在测完后强制提醒恢复代理复检。
 
 ## 使用方法

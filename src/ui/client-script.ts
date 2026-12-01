@@ -87,7 +87,8 @@ export const CLIENT_SCRIPT = String.raw`
       filterFraud: "Sift 反欺诈 & 支付客服",
       filterAuth: "OAuth / 验证 / 纯 IP",
       secBinTitle: "本机 Claude 全家桶入口与防火墙焊死清单",
-      secBinCap: "覆盖桌面端主程序、Chromium Helpers、ShipIt 更新器、后台内置 CLI、IDE 扩展与全局命令",
+      secBinCap: "覆盖桌面端主程序、子进程 / 更新器、后台内置 CLI、IDE 扩展与全局终端命令",
+      secBinCapWin: "覆盖桌面端 Squirrel 实例 (app-*)、Update.exe 更新器、内置 CLI、IDE 扩展、WSL2 与全局命令",
       fwLocked: "防火墙已焊死 ✓",
       fwUnlocked: "未锁定 / 可直连",
       npmDanger: "npm node 进程盲区 ✕",
@@ -182,6 +183,7 @@ export const CLIENT_SCRIPT = String.raw`
       filterAuth: "OAuth, Turnstile & Raw IP",
       secBinTitle: "Local Claude Binary Footprint & Firewall Lockdown",
       secBinCap: "Covers Claude.app, Chromium Helpers, ShipIt updater, bundled claude-code, IDE extensions & global CLI",
+      secBinCapWin: "Covers Claude Desktop (Squirrel app-*), Update.exe, bundled claude-code, IDE extensions, WSL2 & global CLI",
       fwLocked: "Firewall Locked ✓",
       fwUnlocked: "Unprotected",
       npmDanger: "npm 'node' Blindspot ✕",
@@ -375,7 +377,7 @@ export const CLIENT_SCRIPT = String.raw`
 
     var tunList = r.environmentSummary.activeUtunInterfaces;
     var gwRouteText =
-      (r.environmentSummary.defaultRouteInterface || "en0") +
+      (r.environmentSummary.defaultRouteInterface || (r.platform === "win32" ? "Ethernet" : "en0")) +
       " → " +
       (r.environmentSummary.defaultGatewayMasked || "LAN GW");
     var tunHtml = isRouterMode
@@ -637,7 +639,7 @@ export const CLIENT_SCRIPT = String.raw`
 
     // Binaries & Firewall Section
     document.getElementById("secBinTitle").textContent = t("secBinTitle");
-    document.getElementById("secBinCap").textContent = t("secBinCap");
+    document.getElementById("secBinCap").textContent = r.platform === "win32" ? t("secBinCapWin") : t("secBinCap");
 
     document.getElementById("binList").innerHTML =
       r.binaries.length === 0

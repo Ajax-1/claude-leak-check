@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +13,14 @@ import {
   isLaunchDaemonActive,
   parseLuluRules,
 } from "../src/platforms/lulu-parser.js";
+
+function linkOrCopyForTest(relTarget: string, absFallbackSrc: string, linkPath: string): void {
+  try {
+    symlinkSync(relTarget, linkPath);
+  } catch {
+    copyFileSync(absFallbackSrc, linkPath);
+  }
+}
 
 test("inspectCliBinaryKind & verifyAnthropicCodesignOutput accurately handle 4 CLI states and codesign stderr", () => {
   const dir = mkdtempSync(join(tmpdir(), "cc-bin-test-"));
@@ -29,7 +37,7 @@ test("inspectCliBinaryKind & verifyAnthropicCodesignOutput accurately handle 4 C
     const npmBinDir = join(dir, "bin");
     mkdirSync(npmBinDir, { recursive: true });
     const npmLink = join(npmBinDir, "claude");
-    symlinkSync("../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe", npmLink);
+    linkOrCopyForTest("../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe", nativeExe, npmLink);
 
     const npmInspected = inspectCliBinaryKind(npmLink);
     assert.equal(npmInspected.classification, "native-macho");
@@ -48,13 +56,13 @@ test("inspectCliBinaryKind & verifyAnthropicCodesignOutput accurately handle 4 C
     assert.equal(pnpmInspected.isMachO, true);
     assert.equal(pnpmInspected.isNodeScript, false);
     assert.equal(pnpmInspected.viaShellExecWrapper, true);
-    assert.ok(pnpmInspected.resolvedBinaryPath.endsWith("bin/claude.exe"));
+    assert.ok(pnpmInspected.resolvedBinaryPath.replace(/\\/g, "/").endsWith("bin/claude.exe"));
 
     // 3. 旧版纯 JS 包 -> #!/usr/bin/env node cli.js
     const legacyJs = join(pkgBinDir, "cli.js");
     writeFileSync(legacyJs, "#!/usr/bin/env node\nconsole.log('legacy');\n", "utf8");
     const legacyLink = join(npmBinDir, "claude-legacy");
-    symlinkSync("../lib/node_modules/@anthropic-ai/claude-code/bin/cli.js", legacyLink);
+    linkOrCopyForTest("../lib/node_modules/@anthropic-ai/claude-code/bin/cli.js", legacyJs, legacyLink);
 
     const legacyInspected = inspectCliBinaryKind(legacyLink);
     assert.equal(legacyInspected.classification, "node-script");

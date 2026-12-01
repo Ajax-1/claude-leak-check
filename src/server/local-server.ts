@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { DOMAIN_MATRIX } from "../core/domains.js";
 import { hashIpForComparison, isPrivateOrLoopbackIpv4, maskIp } from "../core/privacy.js";
 import { evaluateAuditScores } from "../core/scorer.js";
-import { stripLocalToggleRawFields } from "../core/engine.js";
+import { isHostTunHijackingDefaultRoute, stripLocalToggleRawFields } from "../core/engine.js";
 import type { PlatformAdapter } from "../platforms/types.js";
 import type { AuditReport, ResolvedProxyTopology } from "../types/report.js";
 import { renderReportHtml } from "../ui/render-html.js";
@@ -39,6 +39,7 @@ export async function startLocalReportServer(
 
   const recomputeScores = (): void => {
     const scored = evaluateAuditScores({
+      platform: currentReport.platform,
       resolvedTopology: currentReport.resolvedTopology,
       routerAutoDetected: currentReport.routerAutoDetected,
       netSnap: cachedNetSnap,
@@ -118,10 +119,7 @@ export async function startLocalReportServer(
 
     if (req.method === "GET" && reqUrl.pathname === "/api/net-status") {
       cachedNetSnap = await adapter.getNetworkSnapshot();
-      const tunActive =
-        cachedNetSnap.activeUtunInterfaces.length > 0 &&
-        (cachedNetSnap.defaultRouteInterface.startsWith("utun") ||
-          cachedNetSnap.defaultRouteInterface === "WinTUN");
+      const tunActive = isHostTunHijackingDefaultRoute(cachedNetSnap);
       sendJson(res, 200, {
         tunActive,
         utunInterfaces: cachedNetSnap.activeUtunInterfaces,
@@ -310,6 +308,14 @@ export async function startLocalReportServer(
           proxyRestoredVerified: Boolean(currentReport.demoMode),
         };
       } else if (appFirewallLocked) {
+        const fwNameZh =
+          currentReport.platform === "win32"
+            ? currentReport.firewallAudit.firewallBackend || "Windows 防火墙 / SimpleWall"
+            : "LuLu 规则";
+        const fwNameEn =
+          currentReport.platform === "win32"
+            ? currentReport.firewallAudit.firewallBackend || "Windows Firewall / SimpleWall"
+            : "LuLu rules";
         currentReport.killSwitchDrill = {
           executed: true,
           executedAt: new Date().toISOString(),
@@ -325,8 +331,8 @@ export async function startLocalReportServer(
             en: "S+ Per-App Firewall Verified! (Daily apps stay online while Claude binaries are locked)",
           },
           verdictDetail: {
-            zh: `关闭代理后普通进程正常回落本地网络 (${probe.leakedIpMasked || "ISP"}) 不耽误微信/办公，同时已核实 LuLu 规则 100% 锁死 Claude 全家桶与原生 CLI（禁止非 Fake-IP 通信）。请记得重新开启代理并点击恢复复检！`,
-            en: "Standard non-Claude apps fall back normally while LuLu rules keep all Claude binaries strictly locked to Fake-IP/TUN. Re-enable your proxy now!",
+            zh: `关闭代理后普通进程正常回落本地网络 (${probe.leakedIpMasked || "ISP"}) 不耽误微信/办公，同时已核实 ${fwNameZh} 100% 锁死 Claude 全家桶与原生 CLI（禁止非 Fake-IP 通信）。请记得重新开启代理并点击恢复复检！`,
+            en: `Standard non-Claude apps fall back normally while ${fwNameEn} keep all Claude binaries strictly locked to Fake-IP/TUN. Re-enable your proxy now!`,
           },
           proxyRestoredVerified: false,
         };

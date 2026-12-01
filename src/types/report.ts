@@ -123,6 +123,13 @@ export interface FirewallAudit {
   pfDeadlockFiles: string[];
   pfDeadlockResidualFiles: string[];
   bootRaceRisk: boolean;
+  firewallBackend?: string;
+  windowsFirewallEnabled?: boolean;
+  windowsOutboundBlockRuleCount?: number;
+  windowsLauncherStubOnlyRules?: string[];
+  thirdPartyFirewallDetected?: string[];
+  wslDetected?: boolean;
+  wslNetworkingMode?: "nat" | "mirrored" | "unknown";
 }
 
 export interface CheckFinding {
