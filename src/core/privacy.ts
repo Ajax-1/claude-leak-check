@@ -109,11 +109,18 @@ export function hashIpForComparison(ip: string, sessionSalt: string): string {
 export function sanitizePath(rawPath: string): string {
   const home = homedir();
   let out = rawPath;
-  if (home && out.startsWith(home)) {
-    out = `~${out.slice(home.length)}`;
+  if (home) {
+    if (out.toLowerCase().startsWith(home.toLowerCase())) {
+      out = `~${out.slice(home.length)}`;
+    }
+    const slashHome = home.replace(/\\/g, "/");
+    if (out.toLowerCase().startsWith(slashHome.toLowerCase())) {
+      out = `~${out.slice(slashHome.length)}`;
+    }
   }
   out = out.replace(/^\/Users\/[^/]+/, "~");
-  out = out.replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+  out = out.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, "~");
+  out = out.replace(/^[A-Za-z]:\/Users\/[^/]+/i, "~");
   return out;
 }
 
@@ -123,7 +130,8 @@ export function sanitizePath(rawPath: string): string {
 export function scrubFreeText(input: string): string {
   let text = sanitizePath(input);
   text = text.replace(/\/Users\/[^/\s"']+/g, "~");
-  text = text.replace(/[A-Za-z]:\\Users\\[^\\\s"']+/g, "~");
+  text = text.replace(/[A-Za-z]:\\Users\\[^\\\s"']+/gi, "~");
+  text = text.replace(/[A-Za-z]:\/Users\/[^/\s"']+/gi, "~");
   text = text.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, (full) => maskIp(full));
   return text;
 }

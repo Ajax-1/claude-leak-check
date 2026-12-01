@@ -27,6 +27,17 @@ export interface RunAuditConfig {
   customAdapter?: PlatformAdapter;
 }
 
+export function isHostTunHijackingDefaultRoute(netSnap: NetworkStackSnapshot): boolean {
+  if (netSnap.activeUtunInterfaces.length === 0) return false;
+  const def = (netSnap.defaultRouteInterface || "").trim();
+  if (!def) return false;
+  return (
+    def.startsWith("utun") ||
+    def === "WinTUN" ||
+    netSnap.activeUtunInterfaces.some((u) => u.toLowerCase() === def.toLowerCase())
+  );
+}
+
 export function resolveProxyTopology(params: {
   preference: ProxyTopologyPreference;
   netSnap: NetworkStackSnapshot;
@@ -45,10 +56,7 @@ export function resolveProxyTopology(params: {
     return { resolvedTopology: "router-gateway", routerAutoDetected: true };
   }
 
-  const hasLocalTun =
-    params.netSnap.activeUtunInterfaces.length > 0 &&
-    (params.netSnap.defaultRouteInterface.startsWith("utun") ||
-      params.netSnap.defaultRouteInterface === "WinTUN");
+  const hasLocalTun = isHostTunHijackingDefaultRoute(params.netSnap);
   const hasSysProxy =
     params.netSnap.systemProxy.httpEnabled ||
     params.netSnap.systemProxy.httpsEnabled ||
@@ -204,7 +212,18 @@ export async function runFullAudit(
     proxyRestoredVerified: true,
   };
 
+  const osPlat = platform();
+  const normalizedPlatform: "darwin" | "win32" | "linux" =
+    config.demo
+      ? "darwin"
+      : config.customAdapter
+        ? adapter.platform
+        : osPlat === "darwin" || osPlat === "win32"
+          ? osPlat
+          : "linux";
+
   const scored = evaluateAuditScores({
+    platform: normalizedPlatform,
     resolvedTopology,
     routerAutoDetected,
     netSnap,
@@ -222,15 +241,11 @@ export async function runFullAudit(
     killSwitchDrill,
   });
 
-  const osPlat = platform();
-  const normalizedPlatform: "darwin" | "win32" | "linux" =
-    osPlat === "darwin" || osPlat === "win32" ? osPlat : "linux";
-
   const report: AuditReport = {
     reportId: randomUUID().slice(0, 8),
     generatedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
-    platform: config.demo ? "darwin" : normalizedPlatform,
+    platform: normalizedPlatform,
     osRelease: release(),
     arch: arch(),
     demoMode: config.demo,

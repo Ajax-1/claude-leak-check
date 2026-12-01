@@ -41,7 +41,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/postbuild.mjs",
-    "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test \"dist-test/tests/*.test.js\"",
     "start": "node ./dist/cli.js",
     "demo:safe": "node ./dist/cli.js --demo safe",
     "demo:leak": "node ./dist/cli.js --demo leak",

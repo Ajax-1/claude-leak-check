@@ -1,6 +1,7 @@
 export { BRAND, type BrandConfig } from "./config/brand.js";
 export { DOMAIN_MATRIX, RESTRICTED_REGIONS, REGION_NAMES } from "./core/domains.js";
 export {
+  isHostTunHijackingDefaultRoute,
   runFullAudit,
   resolveProxyTopology,
   stripLocalToggleRawFields,
@@ -35,6 +36,28 @@ export {
   extractLaunchDaemonLabelAndScripts,
   isLaunchDaemonActive,
 } from "./platforms/lulu-parser.js";
+export {
+  classifyWindowsNetworkAdapters,
+  evaluateWindowsFirewallCoverage,
+  extractListeningLoopbackPortsWin,
+  hasWindowsPeMagic,
+  inspectWindowsCliBinaryKind,
+  mapWindowsProgIdToBrowser,
+  normalizeWindowsTimezone,
+  parseRoutePrintIpv4,
+  parseSimpleWallXml,
+  parseWinInetAndWinHttpProxy,
+  parseWslConfigMode,
+  resolveWindowsRouteForIpv4,
+  verifyAnthropicAuthenticode,
+  type AuthenticodeRecord,
+  type WinAdapterEntry,
+  type WinCliBinaryClassification,
+  type WinCliBinaryInspection,
+  type WinFirewallProfileEntry,
+  type WinFirewallRuleEntry,
+  type WinRouteEntry,
+} from "./platforms/win32-parser.js";
 export { startLocalReportServer, type LocalServerHandle } from "./server/local-server.js";
 export { renderReportHtml } from "./ui/render-html.js";
 export { formatMarkdownReport, formatTerminalSummary } from "./ui/format-terminal.js";
